@@ -31,6 +31,10 @@ public sealed class OrbController : MonoBehaviour
     [Tooltip("Seconds used to smoothly return pan and tilt to zero. Set to zero for an immediate reset.")]
     [Min(0f)]
     [SerializeField] private float viewResetDuration = 1f;
+    [Tooltip("Allow the idle view reset inside rooms. Disable to keep interviews framed while listening.")]
+    [SerializeField] private bool autoResetViewInRooms;
+    [Tooltip("Suspend the idle view reset while an interview is playing, including audio that continues in a tunnel.")]
+    [SerializeField] private bool pauseAutoResetDuringInterviews;
 
     [Header("Tilt Limits")]
     [SerializeField] private float minimumTilt = -85f;
@@ -48,7 +52,10 @@ public sealed class OrbController : MonoBehaviour
     private float _viewResetStartPan;
     private float _viewResetStartTilt;
     private bool _isResettingView;
+    private bool _isAutomaticViewReset;
     private bool _initialized;
+    private MainController _mainController;
+    private InterviewManager _interviewManager;
 
     public float PanSensitivity
     {
@@ -116,6 +123,18 @@ public sealed class OrbController : MonoBehaviour
         set => viewResetDuration = Mathf.Max(0f, value);
     }
 
+    public bool AutoResetViewInRooms
+    {
+        get => autoResetViewInRooms;
+        set => autoResetViewInRooms = value;
+    }
+
+    public bool PauseAutoResetDuringInterviews
+    {
+        get => pauseAutoResetDuringInterviews;
+        set => pauseAutoResetDuringInterviews = value;
+    }
+
     public float Pan => _currentPan;
     public float Tilt => _currentTilt;
     private void Awake()
@@ -154,6 +173,7 @@ public sealed class OrbController : MonoBehaviour
     public void ResetView(bool immediate = false)
     {
         Initialize();
+        _isAutomaticViewReset = false;
         _targetPan = 0f;
         _targetTilt = 0f;
         _panVelocity = 0f;
@@ -216,6 +236,12 @@ public sealed class OrbController : MonoBehaviour
         }
 
         _zeroRotation = transform.localRotation;
+        _mainController = GetComponentInParent<MainController>();
+        if (_mainController == null)
+        {
+            _mainController = FindAnyObjectByType<MainController>(FindObjectsInactive.Include);
+        }
+        _interviewManager = FindAnyObjectByType<InterviewManager>(FindObjectsInactive.Include);
         _lastManipulationTime = Time.unscaledTime;
         _initialized = true;
     }
@@ -238,6 +264,7 @@ public sealed class OrbController : MonoBehaviour
         }
 
         _isResettingView = false;
+        _isAutomaticViewReset = false;
 
         if (acceptsPan)
         {
@@ -259,6 +286,28 @@ public sealed class OrbController : MonoBehaviour
 
     private void UpdateIdleReset()
     {
+        bool holdViewInRoom = !autoResetViewInRooms
+            && _mainController != null && _mainController.isInASalle();
+        bool holdViewDuringInterview = pauseAutoResetDuringInterviews
+            && _interviewManager != null && _interviewManager.HasActiveInterview;
+        if (holdViewInRoom || holdViewDuringInterview)
+        {
+            // Stop an idle reset already in progress while keeping the current
+            // framing. Explicit ResetView requests remain available.
+            if (_isResettingView && _isAutomaticViewReset)
+            {
+                _isResettingView = false;
+                _isAutomaticViewReset = false;
+                _targetPan = _currentPan;
+                _targetTilt = _currentTilt;
+                _panVelocity = 0f;
+                _tiltVelocity = 0f;
+            }
+
+            _lastManipulationTime = Time.unscaledTime;
+            return;
+        }
+
         if (viewResetTimeout <= 0f
             || _isResettingView
             || Time.unscaledTime - _lastManipulationTime < viewResetTimeout
@@ -271,6 +320,7 @@ public sealed class OrbController : MonoBehaviour
         }
 
         ResetView();
+        _isAutomaticViewReset = _isResettingView;
     }
 
     private void UpdateRotation()

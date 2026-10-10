@@ -9,7 +9,7 @@ using UnityEngine.UIElements;
 [DisallowMultipleComponent]
 public sealed class SettingsMenu : MonoBehaviour
 {
-    public const int CurrentSettingsVersion = 18;
+    public const int CurrentSettingsVersion = 19;
 
     private const string PanelSettingsResource = "Immersive/ImmersivePanelSettings";
     private const string StyleSheetResource = "Immersive/ImmersiveRuntimePanel";
@@ -50,6 +50,8 @@ public sealed class SettingsMenu : MonoBehaviour
         public bool lockTilt;
         public float viewResetTimeout = 10f;
         public float viewResetDuration = 1f;
+        public bool autoResetViewInRooms;
+        public bool pauseAutoResetDuringInterviews;
         public bool followPathOrientation;
         public float followPathOrientationEntryBlendDuration = 3f;
         public float followPathOrientationSmoothing = 0.35f;
@@ -159,6 +161,8 @@ public sealed class SettingsMenu : MonoBehaviour
     private FloatField _tiltSmoothing;
     private FloatField _viewResetTimeout;
     private FloatField _viewResetDuration;
+    private Toggle _autoResetViewInRooms;
+    private Toggle _pauseAutoResetDuringInterviews;
     private Toggle _requireRightMouseButton;
     private Toggle _invertPan;
     private Toggle _invertTilt;
@@ -770,7 +774,7 @@ public sealed class SettingsMenu : MonoBehaviour
         _lockTilt = CreateToggle(lockGrid, "Lock tilt");
 
         var orientation = CreateSection(content, "PATH ORIENTATION", "Rotate the rig along the tunnel tangent");
-        _followPathOrientation = CreateToggle(orientation, "Follow path orientation");
+        _followPathOrientation = CreateToggle(orientation, "Follow path orientation (tunnels only)");
         _followPathOrientation.AddToClassList("immersive-toggle-wide");
         _followPathOrientationEntryBlendDuration =
             CreateFloatField(orientation, "Tunnel entry blend (seconds)");
@@ -778,6 +782,12 @@ public sealed class SettingsMenu : MonoBehaviour
             CreateFloatField(orientation, "Continuous smoothing (seconds)");
 
         var reset = CreateSection(content, "VIEW RESET", "Zero disables the idle reset");
+        _autoResetViewInRooms = CreateToggle(reset, "Auto-reset view in rooms");
+        _autoResetViewInRooms.AddToClassList("immersive-toggle-wide");
+        _autoResetViewInRooms.tooltip = "Disable to keep the chosen view during interviews. Tunnel idle reset still uses the timeout below.";
+        _pauseAutoResetDuringInterviews = CreateToggle(reset, "Pause auto-reset during interviews");
+        _pauseAutoResetDuringInterviews.AddToClassList("immersive-toggle-wide");
+        _pauseAutoResetDuringInterviews.tooltip = "Keep the chosen view while an interview plays, even when room auto-reset is enabled. The idle timeout restarts after playback ends.";
         _viewResetTimeout = CreateFloatField(reset, "Idle timeout (seconds)");
         _viewResetDuration = CreateFloatField(reset, "Reset duration (seconds)");
         var resetButtons = CreateButtonRow(reset);
@@ -802,6 +812,8 @@ public sealed class SettingsMenu : MonoBehaviour
         RegisterLiveField(_followPathOrientationSmoothing);
         RegisterLiveField(_viewResetTimeout);
         RegisterLiveField(_viewResetDuration);
+        RegisterLiveToggle(_autoResetViewInRooms);
+        RegisterLiveToggle(_pauseAutoResetDuringInterviews);
     }
 
     private void BuildAimingSections(VisualElement content)
@@ -1675,6 +1687,8 @@ public sealed class SettingsMenu : MonoBehaviour
             _orbController.LockTilt = _lockTilt.value;
             _orbController.ViewResetTimeout = NonNegative(_viewResetTimeout.value);
             _orbController.ViewResetDuration = NonNegative(_viewResetDuration.value);
+            _orbController.AutoResetViewInRooms = _autoResetViewInRooms.value;
+            _orbController.PauseAutoResetDuringInterviews = _pauseAutoResetDuringInterviews.value;
             _mainController.followPathOrientation = _followPathOrientation.value;
             _mainController.followPathOrientationEntryBlendDuration =
                 NonNegative(_followPathOrientationEntryBlendDuration.value);
@@ -1830,6 +1844,8 @@ public sealed class SettingsMenu : MonoBehaviour
         _tiltSmoothing.SetValueWithoutNotify(_orbController.TiltSmoothing);
         _viewResetTimeout.SetValueWithoutNotify(_orbController.ViewResetTimeout);
         _viewResetDuration.SetValueWithoutNotify(_orbController.ViewResetDuration);
+        SetToggleWithoutNotify(_autoResetViewInRooms, _orbController.AutoResetViewInRooms);
+        SetToggleWithoutNotify(_pauseAutoResetDuringInterviews, _orbController.PauseAutoResetDuringInterviews);
         SetToggleWithoutNotify(_requireRightMouseButton, _orbController.RequireRightMouseButton);
         SetToggleWithoutNotify(_invertPan, _orbController.InvertPan);
         SetToggleWithoutNotify(_invertTilt, _orbController.InvertTilt);
@@ -2692,6 +2708,8 @@ public sealed class SettingsMenu : MonoBehaviour
                 lockTilt = _orbController.LockTilt,
                 viewResetTimeout = _orbController.ViewResetTimeout,
                 viewResetDuration = _orbController.ViewResetDuration,
+                autoResetViewInRooms = _orbController.AutoResetViewInRooms,
+                pauseAutoResetDuringInterviews = _orbController.PauseAutoResetDuringInterviews,
                 followPathOrientation = _mainController.followPathOrientation,
                 followPathOrientationEntryBlendDuration =
                     _mainController.followPathOrientationEntryBlendDuration,
@@ -2722,6 +2740,11 @@ public sealed class SettingsMenu : MonoBehaviour
 
     private void ApplyConfiguration(UnifiedSettings configuration, bool requestAutosave)
     {
+        if (configuration.version < 19)
+        {
+            configuration.orb.autoResetViewInRooms = false;
+        }
+
         if (configuration.version < 15 || configuration.capture == null)
         {
             configuration.capture = _captureTool.CaptureConfiguration();
@@ -2821,6 +2844,8 @@ public sealed class SettingsMenu : MonoBehaviour
             _orbController.LockTilt = configuration.orb.lockTilt;
             _orbController.ViewResetTimeout = configuration.orb.viewResetTimeout;
             _orbController.ViewResetDuration = configuration.orb.viewResetDuration;
+            _orbController.AutoResetViewInRooms = configuration.orb.autoResetViewInRooms;
+            _orbController.PauseAutoResetDuringInterviews = configuration.orb.pauseAutoResetDuringInterviews;
             _mainController.followPathOrientation = configuration.orb.followPathOrientation;
             _mainController.followPathOrientationEntryBlendDuration =
                 configuration.orb.followPathOrientationEntryBlendDuration;
