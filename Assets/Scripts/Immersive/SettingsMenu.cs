@@ -251,6 +251,11 @@ public sealed class SettingsMenu : MonoBehaviour
     private Toggle _ceiling;
     private EnumField _resolutionMode;
     private IntegerField _resolutionValue;
+    private Toggle _forceMultipleOf16;
+    private VisualElement _customResolutionRow;
+    private IntegerField _resolutionWidth;
+    private IntegerField _resolutionHeight;
+    private IntegerField _resolutionDepth;
     private Toggle _spout;
     private Toggle _ndi;
     private Label _textureSummary;
@@ -1181,13 +1186,24 @@ public sealed class SettingsMenu : MonoBehaviour
         _ceiling = CreateToggle(surfaceGrid, "Ceiling");
 
         var rendering = CreateSection(content, "TEXTURES", "Render textures rebuild automatically");
-        _resolutionMode = new EnumField("Reference dimension", ImmersiveController.ResolutionMode.Height);
+        _resolutionMode = new EnumField("Resolution mode", ImmersiveController.ResolutionMode.Height);
+        _resolutionMode.tooltip = "Choose a reference axis to preserve room proportions, or Custom for independent room axis pixel counts.";
         _resolutionMode.AddToClassList("immersive-field");
         rendering.Add(_resolutionMode);
 
         _resolutionValue = new IntegerField("Reference pixels") { isDelayed = true };
         _resolutionValue.AddToClassList("immersive-field");
         rendering.Add(_resolutionValue);
+
+        _customResolutionRow = CreateRow(rendering);
+        _resolutionWidth = CreateResolutionField(_customResolutionRow, "Width (px)");
+        _resolutionHeight = CreateResolutionField(_customResolutionRow, "Height (px)");
+        _resolutionDepth = CreateResolutionField(_customResolutionRow, "Depth (px)");
+        _customResolutionRow.tooltip = "Front/back: width x height. Left/right: depth x height. Floor/ceiling: width x depth. Independent pixel counts allow anamorphic video.";
+
+        _forceMultipleOf16 = CreateToggle(rendering, "Force multiples of 16");
+        _forceMultipleOf16.AddToClassList("immersive-toggle-wide");
+        _forceMultipleOf16.tooltip = "Round texture dimensions up to multiples of 16 for NDI. Disable for exact video export or Spout dimensions.";
 
         _textureSummary = new Label();
         _textureSummary.AddToClassList("immersive-texture-summary");
@@ -1225,8 +1241,21 @@ public sealed class SettingsMenu : MonoBehaviour
         RegisterLiveToggle(_ceiling);
         RegisterLiveEnum(_resolutionMode);
         _resolutionValue.RegisterValueChangedCallback(_ => ApplyControls());
+        _resolutionWidth.RegisterValueChangedCallback(_ => ApplyControls());
+        _resolutionHeight.RegisterValueChangedCallback(_ => ApplyControls());
+        _resolutionDepth.RegisterValueChangedCallback(_ => ApplyControls());
+        RegisterLiveToggle(_forceMultipleOf16);
         RegisterLiveToggle(_ndi);
         RegisterLiveToggle(_spout);
+    }
+
+    private static IntegerField CreateResolutionField(VisualElement parent, string label)
+    {
+        var field = new IntegerField(label) { isDelayed = true };
+        field.AddToClassList("immersive-field");
+        field.AddToClassList("immersive-compact-field");
+        parent.Add(field);
+        return field;
     }
 
     private void BuildRenderingCategory(VisualElement parent)
@@ -1732,6 +1761,10 @@ public sealed class SettingsMenu : MonoBehaviour
             immersive.ceiling = _ceiling.value;
             immersive.resolutionMode = (ImmersiveController.ResolutionMode)_resolutionMode.value;
             immersive.desiredResolutionValue = _resolutionValue.value;
+            immersive.forceMultipleOf16 = _forceMultipleOf16.value;
+            immersive.resolutionWidth = _resolutionWidth.value;
+            immersive.resolutionHeight = _resolutionHeight.value;
+            immersive.resolutionDepth = _resolutionDepth.value;
             immersive.enableSpoutSender = _spout.value;
             immersive.enableNdiSender = _ndi.value;
             _immersiveController.ApplyConfiguration(immersive, false);
@@ -2339,6 +2372,14 @@ public sealed class SettingsMenu : MonoBehaviour
         SetToggleWithoutNotify(_ceiling, configuration.ceiling);
         _resolutionMode.SetValueWithoutNotify(configuration.resolutionMode);
         _resolutionValue.SetValueWithoutNotify(configuration.desiredResolutionValue);
+        _resolutionWidth.SetValueWithoutNotify(configuration.resolutionWidth);
+        _resolutionHeight.SetValueWithoutNotify(configuration.resolutionHeight);
+        _resolutionDepth.SetValueWithoutNotify(configuration.resolutionDepth);
+        SetToggleWithoutNotify(_forceMultipleOf16, configuration.forceMultipleOf16);
+        var customResolution = configuration.setupShape == ImmersiveController.SetupShape.Room
+            && configuration.resolutionMode == ImmersiveController.ResolutionMode.Custom;
+        _customResolutionRow.style.display = customResolution ? DisplayStyle.Flex : DisplayStyle.None;
+        _resolutionValue.style.display = customResolution ? DisplayStyle.None : DisplayStyle.Flex;
         SetToggleWithoutNotify(_spout, configuration.enableSpoutSender);
         SetToggleWithoutNotify(_ndi, configuration.enableNdiSender);
 

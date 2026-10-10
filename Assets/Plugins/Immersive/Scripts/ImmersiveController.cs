@@ -12,7 +12,7 @@ using UnityEditor;
 [ExecuteAlways]
 public sealed class ImmersiveController : MonoBehaviour
 {
-    public const int CurrentConfigurationVersion = 2;
+    public const int CurrentConfigurationVersion = 3;
 
     public enum SetupShape
     {
@@ -42,7 +42,8 @@ public sealed class ImmersiveController : MonoBehaviour
     {
         Height,
         Width,
-        Depth
+        Depth,
+        Custom
     }
 
     public enum VisualMode
@@ -92,6 +93,10 @@ public sealed class ImmersiveController : MonoBehaviour
 
         public ResolutionMode resolutionMode;
         public int desiredResolutionValue;
+        public bool forceMultipleOf16 = true;
+        public int resolutionWidth = 1920;
+        public int resolutionHeight = 1080;
+        public int resolutionDepth = 1080;
         public int resolutionDivider;
         public int depthBufferBits;
         public RenderTextureFormat renderTextureFormat;
@@ -253,7 +258,10 @@ public sealed class ImmersiveController : MonoBehaviour
 
     [Header("Resolution Settings")]
     [SerializeField] private ResolutionMode resolutionMode = ResolutionMode.Height;
+    [Tooltip("Round output dimensions up to multiples of 16 for NDI. Disable for exact video export or Spout dimensions.")]
+    [SerializeField] private bool forceMultipleOf16 = true;
     [Min(16)][SerializeField] private int desiredResolutionValue = 1080;
+    [Tooltip("In Custom mode, these pixel counts are independent of the room dimensions, allowing anamorphic outputs.")]
     [Min(16)][SerializeField] private int resolutionHeight = 1080;
     [Min(16)][SerializeField] private int resolutionWidth = 1920;
     [Min(16)][SerializeField] private int resolutionDepth = 1080;
@@ -736,6 +744,12 @@ public sealed class ImmersiveController : MonoBehaviour
             domeUnwrapMode = DomeUnwrapMode.DomemasterEquidistant;
         }
 
+        if (!Enum.IsDefined(typeof(ResolutionMode), resolutionMode)
+            || (setupShape != SetupShape.Room && resolutionMode == ResolutionMode.Custom))
+        {
+            resolutionMode = ResolutionMode.Height;
+        }
+
         roomWidth = PositiveFinite(roomWidth, 5f);
         roomHeight = PositiveFinite(roomHeight, 3f);
         roomDepth = PositiveFinite(roomDepth, 5f);
@@ -858,6 +872,10 @@ public sealed class ImmersiveController : MonoBehaviour
             ceiling = ceiling,
             resolutionMode = resolutionMode,
             desiredResolutionValue = desiredResolutionValue,
+            forceMultipleOf16 = forceMultipleOf16,
+            resolutionWidth = resolutionWidth,
+            resolutionHeight = resolutionHeight,
+            resolutionDepth = resolutionDepth,
             resolutionDivider = resolutionDivider,
             depthBufferBits = depthBufferBits,
             renderTextureFormat = renderTextureFormat,
@@ -907,6 +925,10 @@ public sealed class ImmersiveController : MonoBehaviour
 
         resolutionMode = configuration.resolutionMode;
         desiredResolutionValue = configuration.desiredResolutionValue;
+        forceMultipleOf16 = configuration.forceMultipleOf16;
+        resolutionWidth = configuration.resolutionWidth;
+        resolutionHeight = configuration.resolutionHeight;
+        resolutionDepth = configuration.resolutionDepth;
         resolutionDivider = configuration.resolutionDivider;
         depthBufferBits = configuration.depthBufferBits;
         renderTextureFormat = configuration.renderTextureFormat;
@@ -1097,6 +1119,10 @@ public sealed class ImmersiveController : MonoBehaviour
     private void NormalizeConfiguration(RuntimeConfiguration configuration)
     {
         var sourceVersion = configuration.version;
+        if (sourceVersion < 3)
+        {
+            configuration.forceMultipleOf16 = true;
+        }
         if (sourceVersion < 2)
         {
             configuration.setupShape = SetupShape.Room;
@@ -1128,6 +1154,9 @@ public sealed class ImmersiveController : MonoBehaviour
         configuration.domeFloorRadius = PositiveFinite(configuration.domeFloorRadius, 5f);
         configuration.domeCenterHeight = PositiveFinite(configuration.domeCenterHeight, 5f);
         configuration.desiredResolutionValue = Mathf.Max(16, configuration.desiredResolutionValue);
+        configuration.resolutionWidth = Mathf.Max(16, configuration.resolutionWidth);
+        configuration.resolutionHeight = Mathf.Max(16, configuration.resolutionHeight);
+        configuration.resolutionDepth = Mathf.Max(16, configuration.resolutionDepth);
         configuration.resolutionDivider = Mathf.Clamp(configuration.resolutionDivider, 1, 4);
         configuration.depthBufferBits = NormalizeDepthBufferBits(configuration.depthBufferBits);
 
@@ -1146,7 +1175,9 @@ public sealed class ImmersiveController : MonoBehaviour
             configuration.roomAlignment = RoomAlignmentMode.FrontWall;
         }
 
-        if (!Enum.IsDefined(typeof(ResolutionMode), configuration.resolutionMode))
+        if (!Enum.IsDefined(typeof(ResolutionMode), configuration.resolutionMode)
+            || (configuration.setupShape != SetupShape.Room
+                && configuration.resolutionMode == ResolutionMode.Custom))
         {
             configuration.resolutionMode = ResolutionMode.Height;
         }
@@ -1507,7 +1538,7 @@ public sealed class ImmersiveController : MonoBehaviour
         rig.outputName = rig.id.ToString();
     }
 
-    private static void GetCylinderTileLayout(
+    private void GetCylinderTileLayout(
         Vector2Int fullSize,
         int columns,
         int rows,
@@ -1516,8 +1547,9 @@ public sealed class ImmersiveController : MonoBehaviour
         out Vector2Int pixelSize,
         out Rect uvRect)
     {
-        GetDistributedBlockRange(fullSize.x, columns, column, out var x, out var width);
-        GetDistributedBlockRange(fullSize.y, rows, row, out var y, out var height);
+        var blockSize = forceMultipleOf16 ? 16 : 1;
+        GetDistributedBlockRange(fullSize.x, columns, column, blockSize, out var x, out var width);
+        GetDistributedBlockRange(fullSize.y, rows, row, blockSize, out var y, out var height);
         pixelSize = new Vector2Int(width, height);
         uvRect = new Rect(
             x / (float)fullSize.x,
@@ -1530,17 +1562,18 @@ public sealed class ImmersiveController : MonoBehaviour
         int totalPixels,
         int partCount,
         int partIndex,
+        int blockSize,
         out int start,
         out int length)
     {
-        var totalBlocks = Mathf.Max(1, totalPixels / 16);
+        var totalBlocks = Mathf.Max(1, totalPixels / blockSize);
         var baseBlocks = totalBlocks / partCount;
         var remainder = totalBlocks % partCount;
         var startBlocks =
             partIndex * baseBlocks + Mathf.Min(partIndex, remainder);
         var lengthBlocks = baseBlocks + (partIndex < remainder ? 1 : 0);
-        start = startBlocks * 16;
-        length = Mathf.Max(16, lengthBlocks * 16);
+        start = startBlocks * blockSize;
+        length = Mathf.Max(blockSize, lengthBlocks * blockSize);
     }
 
     private static bool Approximately(Rect a, Rect b)
@@ -3142,7 +3175,7 @@ public sealed class ImmersiveController : MonoBehaviour
             && rig.curvedTilePixelSize.x > 0
             && rig.curvedTilePixelSize.y > 0
                 ? rig.curvedTilePixelSize
-                : ComputeRenderTextureSize(wallWidth, wallHeight);
+                : ComputeRenderTextureSize(rig.id, wallWidth, wallHeight);
         var configuredAsset = rig.isAdditionalCylinderTile
             ? null
             : GetRenderTextureAsset(rig.id);
@@ -3291,11 +3324,26 @@ public sealed class ImmersiveController : MonoBehaviour
         }
     }
 
-    private Vector2Int ComputeRenderTextureSize(float wallWidth, float wallHeight)
+    private Vector2Int ComputeRenderTextureSize(SurfaceId id, float wallWidth, float wallHeight)
     {
-        var requested = ComputeRequestedRenderTextureSize(wallWidth, wallHeight);
-        var maximum = Mathf.Max(16, SystemInfo.maxTextureSize);
-        maximum -= maximum % 16;
+        Vector2Int requested;
+        if (setupShape == SetupShape.Room && resolutionMode == ResolutionMode.Custom)
+        {
+            // Front/back use width x height, sides depth x height, floor/ceiling width x depth.
+            var horizontal = id == SurfaceId.Left || id == SurfaceId.Right
+                ? resolutionDepth : resolutionWidth;
+            var vertical = id == SurfaceId.Floor || id == SurfaceId.Ceiling
+                ? resolutionDepth : resolutionHeight;
+            requested = new Vector2Int(
+                ComputeRequestedResolution(horizontal, 1f / resolutionDivider),
+                ComputeRequestedResolution(vertical, 1f / resolutionDivider));
+        }
+        else
+        {
+            requested = ComputeRequestedRenderTextureSize(wallWidth, wallHeight);
+        }
+
+        var maximum = GetMaximumOutputTextureSize();
         var width = Mathf.Min(requested.x, maximum);
         var height = Mathf.Min(requested.y, maximum);
 
@@ -3308,30 +3356,34 @@ public sealed class ImmersiveController : MonoBehaviour
     {
         var pixelsPerMeter = GetPixelsPerMeter() / Mathf.Max(1, resolutionDivider);
         return new Vector2Int(
-            ComputeRequestedAlignedResolution(wallWidth, pixelsPerMeter),
-            ComputeRequestedAlignedResolution(wallHeight, pixelsPerMeter));
+            ComputeRequestedResolution(wallWidth, pixelsPerMeter),
+            ComputeRequestedResolution(wallHeight, pixelsPerMeter));
     }
 
-    private static int ComputeRequestedAlignedResolution(
+    private int ComputeRequestedResolution(
         float surfaceSizeMeters,
         float pixelsPerMeter)
     {
         var resolution = Mathf.Max(16, Mathf.RoundToInt(surfaceSizeMeters * pixelsPerMeter));
 
-        // NDI requires dimensions aligned to 16-pixel blocks.
-        return AlignUpToMultiple(resolution, 16);
+        return forceMultipleOf16 ? AlignUpToMultiple(resolution, 16) : resolution;
     }
 
-    private static int ComputeAlignedResolution(
+    private int ComputeAlignedResolution(
         float surfaceSizeMeters,
         float pixelsPerMeter)
     {
-        var resolution = ComputeRequestedAlignedResolution(
+        var resolution = ComputeRequestedResolution(
             surfaceSizeMeters,
             pixelsPerMeter);
-        var maximum = Mathf.Max(16, SystemInfo.maxTextureSize);
-        maximum -= maximum % 16;
+        var maximum = GetMaximumOutputTextureSize();
         return Mathf.Min(resolution, maximum);
+    }
+
+    private int GetMaximumOutputTextureSize()
+    {
+        var maximum = Mathf.Max(16, SystemInfo.maxTextureSize);
+        return forceMultipleOf16 ? maximum - maximum % 16 : maximum;
     }
 
     private static int AlignUpToMultiple(int value, int multiple)
@@ -3354,6 +3406,11 @@ public sealed class ImmersiveController : MonoBehaviour
 
     private void NormalizeResolutionInputs()
     {
+        if (resolutionMode == ResolutionMode.Custom)
+        {
+            return;
+        }
+
         var referenceSizeMeters = GetReferenceDimensionMeters();
         var pixelsPerMeter = desiredResolutionValue / Mathf.Max(0.01f, referenceSizeMeters);
 

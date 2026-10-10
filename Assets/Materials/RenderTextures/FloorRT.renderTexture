@@ -13,7 +13,7 @@ RenderTexture:
   m_IsAlphaChannelOptional: 0
   serializedVersion: 6
   m_Width: 3600
-  m_Height: 3664
+  m_Height: 2016
   m_AntiAliasing: 1
   m_MipCount: -1
   m_DepthStencilFormat: 94
