@@ -9,7 +9,7 @@ using UnityEngine.UIElements;
 [DisallowMultipleComponent]
 public sealed class SettingsMenu : MonoBehaviour
 {
-    public const int CurrentSettingsVersion = 20;
+    public const int CurrentSettingsVersion = 21;
 
     private const string PanelSettingsResource = "Immersive/ImmersivePanelSettings";
     private const string StyleSheetResource = "Immersive/ImmersiveRuntimePanel";
@@ -24,6 +24,7 @@ public sealed class SettingsMenu : MonoBehaviour
         Immersive,
         Rendering,
         Subtitles,
+        Audio,
         Navigation,
         Game,
         Settings
@@ -93,6 +94,13 @@ public sealed class SettingsMenu : MonoBehaviour
     }
 
     [Serializable]
+    public sealed class AudioSettings
+    {
+        public float voiceVolume = 1f;
+        public float backgroundVolume = 1f;
+    }
+
+    [Serializable]
     public sealed class PointBudgetSettings
     {
         public int immersive = 1000000;
@@ -117,6 +125,7 @@ public sealed class SettingsMenu : MonoBehaviour
             new KatabasisMeshConfiguration.RuntimeConfiguration();
         public PointBudgetSettings pointBudgets = new PointBudgetSettings();
         public SubtitleSettings subtitles = new SubtitleSettings();
+        public AudioSettings audio = new AudioSettings();
         public GameSettings game = new GameSettings();
     }
 
@@ -296,6 +305,8 @@ public sealed class SettingsMenu : MonoBehaviour
     private FloatField _demoModeTimeoutSeconds;
 
     private bool _built;
+    private Slider _voiceVolume;
+    private Slider _backgroundVolume;
     private bool _refreshing;
     private bool _applyingConfiguration;
     private bool _autosavePending;
@@ -363,6 +374,7 @@ public sealed class SettingsMenu : MonoBehaviour
         }
 
         ResolveControllers();
+        AudioMixEmitter.BindSceneEmitters();
         if (_orbController == null
             || _pcVrSpectatorCamera == null
             || _captureTool == null
@@ -441,6 +453,7 @@ public sealed class SettingsMenu : MonoBehaviour
         BuildImmersiveCategory(scrollView);
         BuildRenderingCategory(scrollView);
         BuildSubtitlesCategory(scrollView);
+        BuildAudioCategory(scrollView);
         BuildNavigationCategory(scrollView);
         BuildGameCategory(scrollView);
         BuildSettingsCategory(scrollView);
@@ -722,6 +735,7 @@ public sealed class SettingsMenu : MonoBehaviour
         AddCategoryButton(navigation, Category.Immersive, "ROOM SETUP");
         AddCategoryButton(navigation, Category.Rendering, "RENDERING");
         AddCategoryButton(navigation, Category.Subtitles, "SUBTITLES");
+        AddCategoryButton(navigation, Category.Audio, "AUDIO");
         AddCategoryButton(navigation, Category.Navigation, "NAVIGATION");
         AddCategoryButton(navigation, Category.Game, "GAME");
         AddCategoryButton(navigation, Category.Settings, "SETTINGS");
@@ -1542,6 +1556,42 @@ public sealed class SettingsMenu : MonoBehaviour
         SetStatus("Teleported to " + room.name + ".", false);
     }
 
+    private void BuildAudioCategory(VisualElement parent)
+    {
+        var content = CreateCategoryContent(parent, Category.Audio);
+        var mix = CreateSection(content, "AUDIO MIX", "100% = original mix; 0% = silent; up to 200% boost");
+        _voiceVolume = new Slider("Voice volume (%)", 0f, 200f) { showInputField = true };
+        _voiceVolume.AddToClassList("immersive-field");
+        mix.Add(_voiceVolume);
+        _backgroundVolume = new Slider("Background volume (%)", 0f, 200f) { showInputField = true };
+        _backgroundVolume.AddToClassList("immersive-field");
+        mix.Add(_backgroundVolume);
+        mix.Add(new Label("Background includes ambience, music and environmental sounds."));
+        CreateButtonRow(mix).Add(CreateButton("Reset audio mix", () =>
+        {
+            AudioMixEmitter.SetVolumes(1f, 1f);
+            RefreshAudioControls();
+            QueueAutosave();
+        }));
+        _voiceVolume.RegisterValueChangedCallback(_ => ApplyAudioControls());
+        _backgroundVolume.RegisterValueChangedCallback(_ => ApplyAudioControls());
+    }
+
+    private void ApplyAudioControls()
+    {
+        if (_refreshing || !_built)
+            return;
+        AudioMixEmitter.SetVolumes(_voiceVolume.value / 100f, _backgroundVolume.value / 100f);
+        RefreshAudioControls();
+        QueueAutosave();
+    }
+
+    private void RefreshAudioControls()
+    {
+        _voiceVolume.SetValueWithoutNotify(AudioMixEmitter.VoiceVolume * 100f);
+        _backgroundVolume.SetValueWithoutNotify(AudioMixEmitter.BackgroundVolume * 100f);
+    }
+
     private void BuildSettingsCategory(VisualElement parent)
     {
         var content = CreateCategoryContent(parent, Category.Settings);
@@ -1873,6 +1923,7 @@ public sealed class SettingsMenu : MonoBehaviour
         RefreshImmersiveControls(_immersiveController.CaptureConfiguration());
         RefreshPointCloudRenderingControls(CapturePointCloudRenderingConfiguration());
         RefreshSubtitleControls(CaptureSubtitleConfiguration());
+        RefreshAudioControls();
 
         RefreshLanguageChoices();
         _language.SetValueWithoutNotify(_mainController.language);
@@ -2735,6 +2786,11 @@ public sealed class SettingsMenu : MonoBehaviour
             rendering = CapturePointCloudRenderingConfiguration(),
             pointBudgets = CopyPointBudgets(_pointBudgets),
             subtitles = CaptureSubtitleConfiguration(),
+            audio = new AudioSettings
+            {
+                voiceVolume = AudioMixEmitter.VoiceVolume,
+                backgroundVolume = AudioMixEmitter.BackgroundVolume
+            },
             game = new GameSettings
             {
                 language = _mainController.language,
@@ -2752,6 +2808,9 @@ public sealed class SettingsMenu : MonoBehaviour
 
     private void ApplyConfiguration(UnifiedSettings configuration, bool requestAutosave)
     {
+        if (configuration.version < 21 || configuration.audio == null)
+            configuration.audio = new AudioSettings();
+
         if (configuration.version < 19)
         {
             configuration.orb.autoResetViewInRooms = false;
@@ -2849,6 +2908,7 @@ public sealed class SettingsMenu : MonoBehaviour
         try
         {
             _globalMode = configuration.globalMode;
+            AudioMixEmitter.SetVolumes(configuration.audio.voiceVolume, configuration.audio.backgroundVolume);
             _pointBudgets = CopyPointBudgets(configuration.pointBudgets);
             _orbController.PanSensitivity = configuration.orb.panSensitivity;
             _orbController.TiltSensitivity = configuration.orb.tiltSensitivity;
@@ -2928,6 +2988,10 @@ public sealed class SettingsMenu : MonoBehaviour
         }
 
         configuration.version = CurrentSettingsVersion;
+        if (configuration.audio == null)
+            configuration.audio = new AudioSettings();
+        configuration.audio.voiceVolume = AudioMixEmitter.NormalizeVolume(configuration.audio.voiceVolume);
+        configuration.audio.backgroundVolume = AudioMixEmitter.NormalizeVolume(configuration.audio.backgroundVolume);
         if (!Enum.IsDefined(typeof(GlobalMode), configuration.globalMode))
         {
             configuration.globalMode = GlobalMode.Immersive;

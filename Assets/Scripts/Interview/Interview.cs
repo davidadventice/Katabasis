@@ -157,6 +157,7 @@ public class Interview : MonoBehaviour
 
     void init()
     {
+        AudioMixEmitter.Bind(gameObject, AudioMixEmitter.Channel.Voice);
         mainController = GameObject.FindAnyObjectByType<MainController>();
         dataManager = GameObject.FindAnyObjectByType<DataManager>();
         clip = GetComponent<Depthkit.Clip>();

@@ -281,6 +281,28 @@
     color: rgb(248, 215, 104);
 }
 
+.settings-category-button.settings-category-accent-audio {
+    color: rgb(151, 225, 215);
+    border-bottom-color: rgb(95, 201, 184);
+}
+
+.settings-category-button.settings-category-accent-audio:hover {
+    background-color: rgba(45, 164, 145, 0.28);
+}
+
+.settings-category-button.settings-category-accent-audio.settings-category-button-active,
+.settings-category-button.settings-category-accent-audio.settings-category-button-active:hover {
+    background-color: rgb(29, 111, 98);
+    border-top-color: rgb(104, 215, 198);
+    border-right-color: rgb(104, 215, 198);
+    border-bottom-color: rgb(104, 215, 198);
+    border-left-color: rgb(104, 215, 198);
+}
+
+.settings-category-content.settings-category-accent-audio #immersive-section-title {
+    color: rgb(104, 215, 198);
+}
+
 .settings-category-button.settings-category-accent-navigation {
     color: rgb(255, 164, 176);
     border-bottom-color: rgb(255, 111, 125);

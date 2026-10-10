@@ -12,6 +12,7 @@ public class WwiseZoneTrigger : MonoBehaviour
     void Awake()
     {
         _akAmbient = GetComponent<AkAmbient>();
+        AudioMixEmitter.Bind(gameObject, AudioMixEmitter.Channel.Background);
     }
 
     void OnTriggerEnter(Collider other)
