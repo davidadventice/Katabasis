@@ -781,7 +781,7 @@ public sealed class SettingsMenu : MonoBehaviour
         _viewResetTimeout = CreateFloatField(reset, "Idle timeout (seconds)");
         _viewResetDuration = CreateFloatField(reset, "Reset duration (seconds)");
         var resetButtons = CreateButtonRow(reset);
-        resetButtons.Add(CreateButton("Reset view now", () => _orbController.ResetView(), true));
+        resetButtons.Add(CreateButton("Reset view now", () => _mainController.ResetImmersiveView(), true));
         _orbReadout = new Label();
         _orbReadout.AddToClassList("immersive-texture-summary");
         reset.Add(_orbReadout);

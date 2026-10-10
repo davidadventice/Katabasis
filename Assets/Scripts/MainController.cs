@@ -1345,6 +1345,18 @@ public class MainController : MonoBehaviour
             return;
         }
 
+        OrbController activeOrb = GetActiveImmersiveOrbController();
+        if (activeOrb == null)
+        {
+            return;
+        }
+
+        MarkRigMotionExpected("Transfer immersive orb orientation to rig");
+        activeOrb.TransferViewOffsetTo(transform);
+    }
+
+    OrbController GetActiveImmersiveOrbController()
+    {
         if (vrExperienceManager == null)
         {
             vrExperienceManager = GetComponent<VRExperienceManager>();
@@ -1352,7 +1364,7 @@ public class MainController : MonoBehaviour
 
         if (vrExperienceManager != null && vrExperienceManager.isInHeadset)
         {
-            return;
+            return null;
         }
 
         if (orbController == null)
@@ -1360,13 +1372,39 @@ public class MainController : MonoBehaviour
             orbController = GetComponentInChildren<OrbController>(true);
         }
 
-        if (orbController == null || !orbController.isActiveAndEnabled)
+        return orbController != null && orbController.isActiveAndEnabled ? orbController : null;
+    }
+
+    void LevelImmersiveRig()
+    {
+        if (GetActiveImmersiveOrbController() == null)
         {
             return;
         }
 
-        MarkRigMotionExpected("Transfer immersive orb orientation to rig");
-        orbController.TransferViewOffsetTo(transform);
+        // Tunnel entry transfers the orb's full rotation to the rig. Once path
+        // following stops, remove inherited pitch/roll so mouse pan stays horizontal.
+        Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+        if (forward.sqrMagnitude < 0.0001f)
+        {
+            // At a vertical heading the right axis still defines a stable yaw.
+            Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up);
+            forward = Vector3.Cross(right, Vector3.up);
+        }
+
+        SetRigRotation(Quaternion.LookRotation(forward, Vector3.up), "Level immersive rig");
+    }
+
+    public void ResetImmersiveView(bool immediate = false)
+    {
+        OrbController activeOrb = GetActiveImmersiveOrbController();
+        if (activeOrb == null)
+        {
+            return;
+        }
+
+        LevelImmersiveRig();
+        activeOrb.ResetView(immediate);
     }
 
 
@@ -1542,6 +1580,7 @@ public class MainController : MonoBehaviour
         }
 
         Pause();
+        ResetImmersiveView(true);
         targetSpeed = 0f;
         trackPosition = 0f;
         freeMotion = true;
@@ -1606,6 +1645,7 @@ public class MainController : MonoBehaviour
     public void TeleportToSalle(Salle targetSalle, bool assignInterviews = true)
     {
         freeMotion = true;
+        LevelImmersiveRig();
         comingFromTunnel = tunnel;
         tunnel = null;
         _lastTunnelAudioSO = null;

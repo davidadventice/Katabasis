@@ -230,20 +230,22 @@ public sealed class OrbController : MonoBehaviour
         }
 
         var delta = mouse.delta.ReadValue();
-        if (Mathf.Approximately(delta.sqrMagnitude, 0f))
+        var acceptsPan = !lockPan && !Mathf.Approximately(delta.x, 0f);
+        var acceptsTilt = !lockTilt && !Mathf.Approximately(delta.y, 0f);
+        if (!acceptsPan && !acceptsTilt)
         {
             return;
         }
 
         _isResettingView = false;
 
-        if (!lockPan && !Mathf.Approximately(delta.x, 0f))
+        if (acceptsPan)
         {
             var panDirection = invertPan ? -1f : 1f;
             _targetPan = NormalizeAngle(_targetPan + delta.x * panSensitivity * panDirection);
         }
 
-        if (!lockTilt && !Mathf.Approximately(delta.y, 0f))
+        if (acceptsTilt)
         {
             var tiltDirection = invertTilt ? -1f : 1f;
             _targetTilt = Mathf.Clamp(
