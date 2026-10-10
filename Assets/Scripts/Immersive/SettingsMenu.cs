@@ -9,7 +9,7 @@ using UnityEngine.UIElements;
 [DisallowMultipleComponent]
 public sealed class SettingsMenu : MonoBehaviour
 {
-    public const int CurrentSettingsVersion = 19;
+    public const int CurrentSettingsVersion = 20;
 
     private const string PanelSettingsResource = "Immersive/ImmersivePanelSettings";
     private const string StyleSheetResource = "Immersive/ImmersiveRuntimePanel";
@@ -89,6 +89,7 @@ public sealed class SettingsMenu : MonoBehaviour
         public ImmersiveController.SurfaceId surface = ImmersiveController.SurfaceId.Front;
         public Vector2 position = new Vector2(.5f, .12f);
         public float size = .8f;
+        public float opacity = .78f;
     }
 
     [Serializable]
@@ -278,6 +279,7 @@ public sealed class SettingsMenu : MonoBehaviour
     private FloatField _subtitlePositionX;
     private FloatField _subtitlePositionY;
     private FloatField _subtitleSize;
+    private Slider _subtitleOpacity;
     private Toggle _subtitleImmersiveMode;
     private EnumField _subtitleSurface;
     private Label _subtitleSummary;
@@ -1327,6 +1329,12 @@ public sealed class SettingsMenu : MonoBehaviour
     {
         var content = CreateCategoryContent(parent, Category.Subtitles);
 
+        var appearance = CreateSection(content, "APPEARANCE", "Adjust subtitle visibility for projection conditions: 0 is invisible, 1 is fully white");
+        _subtitleOpacity = new Slider("Opacity", 0f, 1f) { showInputField = true };
+        _subtitleOpacity.AddToClassList("immersive-field");
+        appearance.Add(_subtitleOpacity);
+        _subtitleOpacity.RegisterValueChangedCallback(_ => ApplyControls());
+
         var mode = CreateSection(
             content,
             "OUTPUT MODE",
@@ -1795,6 +1803,7 @@ public sealed class SettingsMenu : MonoBehaviour
 
             if (_subtitles != null)
             {
+                _subtitles.Opacity = _subtitleOpacity.value;
                 _subtitles.ImmersiveMode = _subtitleImmersiveMode.value;
                 _subtitles.ImmersiveSurface = (ImmersiveController.SurfaceId)_subtitleSurface.value;
                 _subtitles.ImmersivePosition = new Vector2(
@@ -2287,7 +2296,8 @@ public sealed class SettingsMenu : MonoBehaviour
                 immersiveMode = _subtitles.ImmersiveMode,
                 surface = _subtitles.ImmersiveSurface,
                 position = _subtitles.ImmersivePosition,
-                size = _subtitles.ImmersiveSize
+                size = _subtitles.ImmersiveSize,
+                opacity = _subtitles.Opacity
             }
             : new SubtitleSettings();
     }
@@ -2305,10 +2315,12 @@ public sealed class SettingsMenu : MonoBehaviour
         _subtitlePositionX.SetValueWithoutNotify(configuration.position.x);
         _subtitlePositionY.SetValueWithoutNotify(configuration.position.y);
         _subtitleSize.SetValueWithoutNotify(configuration.size);
+        _subtitleOpacity.SetValueWithoutNotify(configuration.opacity);
         SetToggleWithoutNotify(_subtitleImmersiveMode, configuration.immersiveMode);
         _subtitleSurface.SetValueWithoutNotify(configuration.surface);
 
         var controlsEnabled = _subtitles != null;
+        _subtitleOpacity.SetEnabled(controlsEnabled);
         _subtitleImmersiveMode.SetEnabled(controlsEnabled);
         var pcVrMode = _globalMode == GlobalMode.PcVr;
         var curvedOutput = _immersiveController != null
@@ -2804,6 +2816,11 @@ public sealed class SettingsMenu : MonoBehaviour
             configuration.subtitles = new SubtitleSettings();
         }
 
+        if (configuration.version < 20)
+        {
+            configuration.subtitles.opacity = .78f;
+        }
+
         if (configuration.version < 6)
         {
             configuration.orb.viewResetDuration = 1f;
@@ -2873,6 +2890,7 @@ public sealed class SettingsMenu : MonoBehaviour
 
             if (_subtitles != null)
             {
+                _subtitles.Opacity = configuration.subtitles.opacity;
                 _subtitles.ImmersiveMode = configuration.subtitles.immersiveMode;
                 _subtitles.ImmersiveSurface = configuration.subtitles.surface;
                 _subtitles.ImmersivePosition = configuration.subtitles.position;
@@ -2987,6 +3005,7 @@ public sealed class SettingsMenu : MonoBehaviour
             NonNegative(configuration.subtitles.size),
             .01f,
             2f);
+        configuration.subtitles.opacity = Mathf.Clamp01(NonNegative(configuration.subtitles.opacity));
         configuration.game.language = string.IsNullOrWhiteSpace(configuration.game.language)
             ? "en"
             : configuration.game.language.Trim();

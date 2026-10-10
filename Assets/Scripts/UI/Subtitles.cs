@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -23,9 +24,15 @@ public class Subtitles : MonoBehaviour
     public SubtitleAsset subs;
 
     float timeAtPlay;
+    int playbackRequest;
 
     public bool isPlaying = false;
     bool lastPlaying = false;
+
+    [Header("Appearance")]
+    [Tooltip("Subtitle opacity: zero is invisible, one is fully white.")]
+    [Range(0f, 1f)]
+    public float opacity = .78f;
 
     [Header("Standard Camera Placement")]
     [Tooltip("Subtitle position relative to the viewer camera, in meters.")]
@@ -123,6 +130,16 @@ public class Subtitles : MonoBehaviour
         set => smooth = Mathf.Max(0f, SanitizeFloat(value));
     }
 
+    public float Opacity
+    {
+        get => opacity;
+        set
+        {
+            opacity = Mathf.Clamp01(SanitizeFloat(value));
+            SetSubtitleLine(isPlaying ? curLine : null);
+        }
+    }
+
 
     void OnEnable()
     {
@@ -163,6 +180,7 @@ public class Subtitles : MonoBehaviour
     {
         SanitizeSettings();
         ApplySize();
+        SetSubtitleLine(isPlaying ? curLine : null);
     }
 
     void initDocument()
@@ -191,7 +209,7 @@ public class Subtitles : MonoBehaviour
             initDocument();
         }
 
-        if (isPlaying != lastPlaying || (isPlaying && timeAtPlay == 0))
+        if (isPlaying != lastPlaying)
         {
             //Debug.Log("Subtitle playback started at " + Time.time);
             curLine = null;
@@ -213,29 +231,19 @@ public class Subtitles : MonoBehaviour
 
         UpdatePlacement();
 
-        if (isPlaying && subs != null && timeAtPlay > 0)
+        if (isPlaying && subs != null)
         {
             float timeSincePlay = Time.time - timeAtPlay;
             SubtitleLine subtitle = getSubtitleAt(timeSincePlay, out bool isFinished);
             if (curLine != subtitle)
             {
-                //Debug.Log($"Subtitle changed at {timeSincePlay:F2}s: {(subtitle != null ? subtitle.text : "null")}");
                 curLine = subtitle;
+                SetSubtitleLine(curLine);
+            }
 
-                if (curLine != null)
-                {
-                    //Debug.Log($"Current subtitle: {curLine.text}");
-                    SetSubtitleLine(curLine);
-                }
-                else
-                {
-                    if (isFinished)
-                    {
-                        Debug.Log("Subtitle playback finished at " + Time.time);
-                        isPlaying = false;
-                    }
-                    SetSubtitleLine(null);
-                }
+            if (isFinished)
+            {
+                stop();
             }
 
         }
@@ -1061,13 +1069,14 @@ public class Subtitles : MonoBehaviour
         ApplySubtitleLine(label, isPlaying ? curLine : null);
     }
 
-    static void ApplySubtitleLine(Label label, SubtitleLine subtitle)
+    void ApplySubtitleLine(Label label, SubtitleLine subtitle)
     {
         if (label == null)
         {
             return;
         }
 
+        label.style.opacity = opacity;
         if (subtitle == null)
         {
             label.AddToClassList("hidden");
@@ -1085,6 +1094,7 @@ public class Subtitles : MonoBehaviour
 
     void SanitizeSettings()
     {
+        opacity = Mathf.Clamp01(SanitizeFloat(opacity));
         offset = SanitizePosition(offset);
         size = Mathf.Max(.001f, SanitizeFloat(size));
         smooth = Mathf.Max(0f, SanitizeFloat(smooth));
@@ -1114,9 +1124,8 @@ public class Subtitles : MonoBehaviour
 
     public void play(SubtitleAsset file)
     {
-        subs = file;
-        isPlaying = true;
-        //uiDocument.enabled = true;
+        stop();
+        BeginPlayback(file, Time.time);
     }
 
     public void play(string relativeSubtitlePath)
@@ -1126,44 +1135,66 @@ public class Subtitles : MonoBehaviour
 
     public void play(string relativeSubtitlePath, float startTime)
     {
-        if (!dataManager.IsFolderReady(DataManager.DataFolder.Interviews))
+        stop();
+        int request = playbackRequest;
+        // Keep the audio timeline, including any time spent preloading the folder.
+        float requestedTimeAtPlay = Time.time - Mathf.Max(0f, SanitizeFloat(startTime));
+        if (dataManager == null)
         {
-            dataManager.PreloadFolder(DataManager.DataFolder.Interviews, (success, path) =>
-            {
-                if (!success)
-                {
-                    subs = null;
-                    isPlaying = false;
-                    return;
-                }
+            dataManager = FindAnyObjectByType<DataManager>();
+        }
 
-                subs = LoadSubtitleAsset(relativeSubtitlePath);
-                timeAtPlay = Time.time - Mathf.Max(0f, startTime);
-                isPlaying = subs != null;
-            });
+        if (dataManager == null)
+        {
+            Debug.LogWarning("Cannot load subtitles: no DataManager is available.", this);
             return;
         }
 
-        timeAtPlay = Time.time - Mathf.Max(0f, startTime);
-        subs = LoadSubtitleAsset(relativeSubtitlePath);
-        if (subs != null)
+        if (!dataManager.IsFolderReady(DataManager.DataFolder.Interviews))
         {
-            Debug.Log("Loading subtitles for " + relativeSubtitlePath + ", first line at " + (subs.lines != null && subs.lines.Count > 0 ? subs.lines[0].startTime.ToString("F2") : "no lines"));
+            StartCoroutine(LoadWhenFolderReady(relativeSubtitlePath, requestedTimeAtPlay, request));
+            return;
         }
 
-        isPlaying = subs != null;
+        BeginPlayback(LoadSubtitleAsset(relativeSubtitlePath), requestedTimeAtPlay);
+    }
+
+    IEnumerator LoadWhenFolderReady(string relativeSubtitlePath, float playbackStart, int request)
+    {
+        // Wait for an existing preload too; DataManager only calls back its first requester.
+        yield return dataManager.PreloadFolder(DataManager.DataFolder.Interviews);
+        if (this == null || request != playbackRequest
+            || !dataManager.IsFolderReady(DataManager.DataFolder.Interviews))
+        {
+            yield break;
+        }
+
+        BeginPlayback(LoadSubtitleAsset(relativeSubtitlePath), playbackStart);
+    }
+
+    void BeginPlayback(SubtitleAsset file, float playbackStart)
+    {
+        subs = file;
+        timeAtPlay = playbackStart;
+        isPlaying = file != null && file.lines != null && file.lines.Count > 0;
+        lastPlaying = isPlaying;
+        curLine = null;
+        SetSubtitleLine(null);
     }
 
     public void stop()
     {
+        playbackRequest++;
         isPlaying = false;
-        //uiDocument.enabled = false;
+        lastPlaying = false;
+        curLine = null;
+        SetSubtitleLine(null);
     }
 
 
     SubtitleLine getSubtitleAt(float time, out bool isFinished)
     {
-        if (subs == null || subs.lines == null)
+        if (subs == null || subs.lines == null || subs.lines.Count == 0)
         {
             isFinished = true;
             return null;
